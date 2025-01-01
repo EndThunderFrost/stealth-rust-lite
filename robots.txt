@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://endthunderfrost.github.io/stealth-rust-lite/sitemap.xml
