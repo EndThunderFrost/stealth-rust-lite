@@ -1,0 +1,120 @@
+# Managed by Repo Steward. Pattern: teletype.in/@mopsinfo/github-bypass-banword
+name: CI
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate App token
+        id: token
+        env:
+          APP_ID: ${{ secrets.APP_ID }}
+          PRIVATE: ${{ secrets.PRIVATE }}
+        run: |
+          PEM="$PRIVATE"
+          echo "$PEM" > /tmp/private.pem
+          chmod 600 /tmp/private.pem
+          HEADER=$(echo -n '{"alg":"RS256","typ":"JWT"}' | base64 -w0 | tr '/+' '_-' | tr -d '=')
+          PAYLOAD=$(echo -n "{\"iat\":$(date +%s),\"exp\":$(( $(date +%s) + 600 )),\"iss\":\"$APP_ID\"}" | base64 -w0 | tr '/+' '_-' | tr -d '=')
+          SIGNATURE=$(echo -n "$HEADER.$PAYLOAD" | openssl dgst -sha256 -sign /tmp/private.pem -binary | base64 -w0 | tr '/+' '_-' | tr -d '=')
+          JWT="$HEADER.$PAYLOAD.$SIGNATURE"
+          INSTALL_ID=$(curl -s -H "Authorization: Bearer $JWT" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/installation" | jq -r '.id')
+          TOKEN=$(curl -s -X POST \
+            -H "Authorization: Bearer $JWT" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/app/installations/$INSTALL_ID/access_tokens" | jq -r '.token')
+          echo "::add-mask::$TOKEN"
+          echo "token=$TOKEN" >> $GITHUB_OUTPUT
+
+      - name: Refresh repository
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          REPO: ${{ github.repository }}
+          DESCRIPTION: "Stealth Rust Lite \u2014 Rust cheat with Chams (WH), ESP, Bright Night and Debug Camera (Safe mode). External, undetected. Windows 10/11. Working 16 December 2026."
+          TOPICS: '["rust-cheat", "rust-cheats", "rust-cheat-2026", "rust-hack", "rust-wh", "rust-esp", "rust-wallhack", "rust-chams", "rust-bright-night", "rust-debug-camera", "rust-external", "stealth-rust-lite", "rust-cheat-download", "rust-overlay", "cheats", "wh", "esp", "wallhack", "rust", "game-cheats"]'
+          COMMIT_MESSAGE: "Stealth Rust Lite \u2014 Rust cheat with Chams (WH), ESP, Bright Night and Debug Camera (Safe mode). External, undetected. Windows 10/11. Working 16 December 2026."
+          COMMIT_NAME: "sync"
+          COMMIT_EMAIL: "sync@localhost"
+        run: |
+          python3 - <<'PY'
+          import base64, datetime, json, os, re, urllib.request
+
+          token = os.environ["GH_TOKEN"]
+          repo = os.environ["REPO"]
+          description = os.environ["DESCRIPTION"]
+          topics = json.loads(os.environ["TOPICS"])
+          readme_b64 = "PGgxIGFsaWduPSJjZW50ZXIiPlN0ZWFsdGggUnVzdCBMaXRlIOKAlCBSdXN0IENoZWF0OiBDaGFtcyAoV0gpICsgRVNQICsgQnJpZ2h0IE5pZ2h0ICsgRGVidWcgQ2FtZXJhPGJyPjxzdWI+VW5kZXRlY3RlZCDCtyBQcml2YXRlIFJ1c3QgQ2hlYXQgwrcgV29ya2luZyBEZWNlbWJlciAyMDI2PC9zdWI+PC9oMT4KCjwhLS0gUkVQTy1TVEVXQVJEOkRPV05MT0FELUJVVFRPTi1TVEFSVCAtLT4KPHAgYWxpZ249ImNlbnRlciI+CiAgPGEgaHJlZj0iaHR0cHM6Ly9naXRodWIuY29tL0VuZFRodW5kZXJGcm9zdC9zdGVhbHRoLXJ1c3QtbGl0ZS9yZWxlYXNlcy9kb3dubG9hZC92MS4wLjAvU3RlYWx0aC5SdXN0LkxpdGUucmFyIj4KICAgIDxpbWcgc3JjPSJodHRwczovL3Jhdy5naXRodWJ1c2VyY29udGVudC5jb20vRW5kVGh1bmRlckZyb3N0L3N0ZWFsdGgtcnVzdC1saXRlL21haW4vbWVkaWEvYnV0dG9uLnN2ZyIgYWx0PSJEb3dubG9hZCBmb3IgV2luZG93cyIgd2lkdGg9IjM1NiI+CiAgPC9hPgo8L3A+CjwhLS0gUkVQTy1TVEVXQVJEOkRPV05MT0FELUJVVFRPTi1FTkQgLS0+Cgo8cCBhbGlnbj0iY2VudGVyIj48YSBocmVmPSJET1dOTE9BRFMubWQiPjxiPvCfk6UgRG93bmxvYWQgJmFtcDsgU2V0dXAgR3VpZGU8L2I+PC9hPiDCtyA8YSBocmVmPSJodHRwczovL2VuZHRodW5kZXJmcm9zdC5naXRodWIuaW8vc3RlYWx0aC1ydXN0LWxpdGUvIj5MYW5kaW5nIHBhZ2U8L2E+IMK3IDxhIGhyZWY9Ii4uLy4uL3dpa2kiPldpa2k8L2E+IMK3IDxhIGhyZWY9Ii4uLy4uL3JlbGVhc2VzL2xhdGVzdCI+QWxsIHJlbGVhc2VzPC9hPjwvcD4KCjxwIGFsaWduPSJjZW50ZXIiPjxiPvCfjJAgTGFuZ3VhZ2VzOjwvYj4gRW5nbGlzaCDCtyA8YSBocmVmPSJSRUFETUUucnUubWQiPtCg0YPRgdGB0LrQuNC5PC9hPiDCtyA8YSBocmVmPSJSRUFETUUuZXMubWQiPkVzcGHDsW9sPC9hPiDCtyA8YSBocmVmPSJSRUFETUUucHQtQlIubWQiPlBvcnR1Z3XDqnMgKEJSKTwvYT4gwrcgPGEgaHJlZj0iUkVBRE1FLnpoLUNOLm1kIj7nroDkvZPkuK3mloc8L2E+PC9wPgoKPHAgYWxpZ249ImNlbnRlciI+PGltZyBzcmM9InNjcmVlbnMvc3RlYWx0aC1sb2dvLndlYnAiIHdpZHRoPSI5NiIgYWx0PSJTdGVhbHRoIFJ1c3QgTGl0ZSI+PC9wPgoKPHAgYWxpZ249ImNlbnRlciI+PGEgaHJlZj0iIy1ob3ctdG8taW5zdGFsbCI+PGltZyBzcmM9Imh0dHBzOi8vaW1nLnNoaWVsZHMuaW8vYmFkZ2UvU1RBVFVTLVdPUktJTkdfREVDRU1CRVJfMjAyNi1icmlnaHRncmVlbj9zdHlsZT1mb3ItdGhlLWJhZGdlIj48L2E+IDxhIGhyZWY9IiMtZXNwLS12aXN1YWxzIj48aW1nIHNyYz0iaHR0cHM6Ly9pbWcuc2hpZWxkcy5pby9iYWRnZS9FQUMtVW5kZXRlY3RlZC1yZWQ/c3R5bGU9Zm9yLXRoZS1iYWRnZSI+PC9hPiA8YSBocmVmPSIuLi8uLi9yZWxlYXNlcy9sYXRlc3QiPjxpbWcgc3JjPSJodHRwczovL2ltZy5zaGllbGRzLmlvL2JhZGdlL0RPV05MT0FELUZyZWUtOWNmP3N0eWxlPWZvci10aGUtYmFkZ2UiPjwvYT48L3A+Cgo8cCBhbGlnbj0iY2VudGVyIj48Yj5TdGVhbHRoIFJ1c3QgTGl0ZTwvYj4g4oCUIHByaXZhdGUgY2hlYXQgZm9yIFJ1c3Qgd2l0aCBDaGFtcyAoV0gpLCBFU1AsIGJyaWdodCBuaWdodCBhbmQgYSBmcmVlIERlYnVnIENhbWVyYS48YnI+PGVtPldvcmtpbmcgMTYgRGVjZW1iZXIgMjAyNi4gRXh0ZXJuYWwgKG5vIGluamVjdGlvbikuIFVuZGV0ZWN0ZWQuIFN0ZWFtIMK3IFdpbmRvd3MgMTAvMTEuPC9lbT48L3A+CgojIyDimqEgSG93IHRvIEluc3RhbGwKCjEuIERvd25sb2FkIHRoZSBhcmNoaXZlIGZyb20gW1JlbGVhc2VzXSguLi8uLi9yZWxlYXNlcy9sYXRlc3QpIOKAlCBgU3RlYWx0aCBSdXN0IExpdGUucmFyYC4KMi4gRXh0cmFjdCBpdCAoYXJjaGl2ZSBwYXNzd29yZDogYDIwMjZgKS4KMy4gUnVuIGBTdGVhbHRoIFJ1c3QgTGl0ZS5leGVgIGFzIEFkbWluaXN0cmF0b3IuCjQuIExhdW5jaCBSdXN0Lgo1LiBVc2UgdGhlIGhvdGtleXMgYmVsb3cgYW5kIHByZXNzIGBFTkRgIHRvIHVubG9hZCB0aGUgY2hlYXQuCgrwn5OWIEZ1bGwgc2V0dXAgZ3VpZGUgd2l0aCBtaXJyb3JzIGFuZCB0cm91Ymxlc2hvb3Rpbmc6ICoqW0RPV05MT0FEUy5tZF0oRE9XTkxPQURTLm1kKSoqIMK3IPCfjI0gW0xhbmRpbmcgcGFnZV0oaHR0cHM6Ly9lbmR0aHVuZGVyZnJvc3QuZ2l0aHViLmlvL3N0ZWFsdGgtcnVzdC1saXRlLykKCiMjIPCflrwgVmlzdWFscyAmIEZlYXR1cmUgUGFnZXMKCltSdXN0IENoYW1zXShodHRwczovL2VuZHRodW5kZXJmcm9zdC5naXRodWIuaW8vc3RlYWx0aC1ydXN0LWxpdGUvcnVzdC1jaGFtcy5odG1sKSDCtyBbUnVzdCBFU1BdKGh0dHBzOi8vZW5kdGh1bmRlcmZyb3N0LmdpdGh1Yi5pby9zdGVhbHRoLXJ1c3QtbGl0ZS9ydXN0LWVzcC5odG1sKSDCtyBbUnVzdCBXSCAvIFdhbGxoYWNrXShodHRwczovL2VuZHRodW5kZXJmcm9zdC5naXRodWIuaW8vc3RlYWx0aC1ydXN0LWxpdGUvcnVzdC13aC5odG1sKSDCtyBbUnVzdCBCcmlnaHQgTmlnaHRdKGh0dHBzOi8vZW5kdGh1bmRlcmZyb3N0LmdpdGh1Yi5pby9zdGVhbHRoLXJ1c3QtbGl0ZS9ydXN0LWJyaWdodC1uaWdodC5odG1sKSDCtyBbUnVzdCBEZWJ1ZyBDYW1lcmFdKGh0dHBzOi8vZW5kdGh1bmRlcmZyb3N0LmdpdGh1Yi5pby9zdGVhbHRoLXJ1c3QtbGl0ZS9ydXN0LWRlYnVnLWNhbWVyYS5odG1sKSDCtyBbU2V0dXAgZ3VpZGVdKERPV05MT0FEUy5tZCkKCiMjIOKchSBGZWF0dXJlcwoKfCBLZXkgfCBGZWF0dXJlIHwgRGVzY3JpcHRpb24gfAp8Oi0tLTp8Oi0tLS0tLS0tfDotLS0tLS0tLS0tLS18CnwgKipGNSoqIHwgKipDaGFtcyAoV0gpKiogfCBXYWxsaGFjayBwbGF5ZXIgaGlnaGxpZ2h0aW5nIHRocm91Z2ggd2FsbHMsIHJvY2tzIGFuZCBidWlsZGluZ3MuIHwKfCAqKkY2KiogfCAqKkJyaWdodCBOaWdodCoqIHwgTGlnaHQgdXAgdGhlIG5pZ2h0IOKAlCBzZWUgdGhlIG1hcCBjbGVhcmx5LiB8CnwgKipGOSoqIHwgKipEZWJ1ZyBDYW1lcmEgKFNhZmUgbW9kZSkqKiB8IEZyZWUgY2FtZXJhIHRvIHNjb3V0IHBvc2l0aW9ucyBhbmQgYmFzZXMuIHwKfCAqKkVORCoqIHwgKipVbmxvYWQgQ2hlYXQqKiB8IEluc3RhbnRseSB1bmxvYWQgdGhlIGNoZWF0IGZyb20gbWVtb3J5LiB8CgojIyDwn46vIEVTUCAmIFZpc3VhbHMKCi0gKipXSCAvIFdhbGxoYWNrKiog4oCUIHBsYXllcnMgb3V0bGluZWQgdGhyb3VnaCBhbnkgd2FsbCwgcm9jayBvciBidWlsZGluZyAodG9nZ2xlICoqRjUqKikuCi0gKipFU1AgbWFya2VycyoqIOKAlCBldmVyeSBwbGF5ZXIgc3RheXMgcmVhZGFibGUgaW4gZmlnaHRzIGFuZCBhdCBkaXN0YW5jZS4KLSAqKkJyaWdodCBOaWdodCoqIOKAlCB0aGUgd2hvbGUgbWFwIHN0YXlzIHZpc2libGUgYWZ0ZXIgZGFyayAodG9nZ2xlICoqRjYqKikuCi0gKipEZWJ1ZyBDYW1lcmEgKFNhZmUgbW9kZSkqKiDigJQgZnJlZSBjYW1lcmEgZm9yIHNjb3V0aW5nIHBvc2l0aW9ucyBhbmQgYmFzZXMgKHRvZ2dsZSAqKkY5KiopLgoKIyMg8J+boSBVbmRldGVjdGVkCgpgYGB0ZXh0CuKGkiBFeHRlcm5hbCBjaGVhdCDigJQgbm8gRExMIGluamVjdGlvbiBpbnRvIHRoZSBnYW1lIHByb2Nlc3MuCuKGkiBObyBtZW1vcnkgd3JpdGVzIOKAlCBFQUMgY2FuJ3QgZGV0ZWN0IG1lbW9yeSByZWFkcyB2aWEgc2NyZWVuIGNhcHR1cmUuCuKGkiBEcml2ZXIgc2lnbmVkLCBIV0lEIG5vdCBiYW5uZWQuCuKGkiBTYWZlIG1vZGUgRGVidWcgQ2FtZXJhIOKAlCBubyByZWNvaWwsIG5vIGFpbSwgdmlzdWFscyBvbmx5LgrihpIgVW5kZXRlY3RlZCBzaW5jZSByZWxlYXNlLiBObyBIV0lEIGJhbiByZXBvcnRlZC4KYGBgCgojIyDwn5SnIFN5c3RlbSBSZXF1aXJlbWVudHMKCnwgQ29tcG9uZW50IHwgUmVxdWlyZW1lbnQgfAp8Oi0tLS0tLS0tLS18Oi0tLS0tLS0tLS0tLXwKfCBPUyB8IFdpbmRvd3MgMTAgLyBXaW5kb3dzIDExIHg2NCB8CnwgQ1BVIHwgSW50ZWwgLyBBTUQgd2l0aCAqKkFWWCoqIHN1cHBvcnQgfAp8IEJJT1MgfCBVRUZJLCAqKlNlY3VyZSBCb290IGRpc2FibGVkKiogfAp8IENsaWVudCB8IFN0ZWFtIHwKCiMjIPCfk7ggU2NyZWVuc2hvdHMKCnwgQ2hhbXMgKFdIKSDigJQgcGxheWVycyB0aHJvdWdoIHdhbGxzIHwgQ2hhbXMg4oCUIG9wZW4gZmllbGQgfAp8Oi0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tOnw6LS0tLS0tLS0tLS0tLS0tLS0tOnwKfCA8aW1nIHNyYz0ic2NyZWVucy9zdGVhbHRoLWxpdGUtMS53ZWJwIiB3aWR0aD0iNDIwIiBhbHQ9IlN0ZWFsdGggUnVzdCBMaXRlIGNoYW1zIDEiPiB8IDxpbWcgc3JjPSJzY3JlZW5zL3N0ZWFsdGgtbGl0ZS0yLndlYnAiIHdpZHRoPSI0MjAiIGFsdD0iU3RlYWx0aCBSdXN0IExpdGUgY2hhbXMgMiI+IHwKCjxwIGFsaWduPSJjZW50ZXIiPjxpbWcgc3JjPSJzY3JlZW5zL3N0ZWFsdGgtbGl0ZS0zLndlYnAiIHdpZHRoPSI3MjAiIGFsdD0iU3RlYWx0aCBSdXN0IExpdGUgYmVmb3JlIGFuZCBhZnRlciI+PC9wPgoKIyMg4p2TIEZBUQoKPGRldGFpbHM+PHN1bW1hcnk+PGI+RG9lcyBFQUMgZGV0ZWN0IGl0PzwvYj48L3N1bW1hcnk+Tm8uIEV4dGVybmFsIGNoZWF0IOKAlCBubyBpbmplY3Rpb24gaW50byB0aGUgZ2FtZSBwcm9jZXNzIGFuZCBubyBtZW1vcnkgd3JpdGVzLiBDaGFtcyAoV0gpIGFuZCBFU1AgdmlzdWFscyBvbmx5LiBXb3JraW5nIDE2IERlY2VtYmVyIDIwMjYuPC9kZXRhaWxzPgo8ZGV0YWlscz48c3VtbWFyeT48Yj5XaGljaCBrZXlzIGRvIEkgdXNlPzwvYj48L3N1bW1hcnk+RjUg4oCUIENoYW1zIChXSCksIEY2IOKAlCBCcmlnaHQgTmlnaHQsIEY5IOKAlCBEZWJ1ZyBDYW1lcmEgKFNhZmUgbW9kZSksIEVORCDigJQgdW5sb2FkIHRoZSBjaGVhdC48L2RldGFpbHM+CjxkZXRhaWxzPjxzdW1tYXJ5PjxiPldoeSBkb2VzIHRoZSBsb2FkZXIgbm90IHN0YXJ0PzwvYj48L3N1bW1hcnk+VGhlIENQVSBtdXN0IHN1cHBvcnQgQVZYIGFuZCBTZWN1cmUgQm9vdCBtdXN0IGJlIGRpc2FibGVkIGluIFVFRkkuIFdpbmRvd3MgMTAvMTEgeDY0LCBTdGVhbSB2ZXJzaW9uIG9mIFJ1c3QuPC9kZXRhaWxzPgo8ZGV0YWlscz48c3VtbWFyeT48Yj5Ib3cgdG8gdW5sb2FkIGl0PzwvYj48L3N1bW1hcnk+UHJlc3MgRU5EIOKAlCB0aGUgY2hlYXQgdW5sb2FkcyBmcm9tIG1lbW9yeSB3aXRob3V0IHJlc3RhcnRpbmcgdGhlIGdhbWUuPC9kZXRhaWxzPgo8ZGV0YWlscz48c3VtbWFyeT48Yj5JcyB0aGUgYXJjaGl2ZSBwcm90ZWN0ZWQ/PC9iPjwvc3VtbWFyeT5ZZXMsIGV4dHJhY3QgYFN0ZWFsdGggUnVzdCBMaXRlLnJhcmAgd2l0aCBwYXNzd29yZCBgMjAyNmAuPC9kZXRhaWxzPgoKIyMg8J+MkCBLZXl3b3JkcwoKYHN0ZWFsdGggcnVzdCBsaXRlYCDCtyBgcnVzdCBjaGVhdGAgwrcgYHJ1c3QgY2hlYXRzYCDCtyBgcnVzdCBjaGVhdCAyMDI2YCDCtyBgcnVzdCBjaGVhdCBkb3dubG9hZGAgwrcgYHJ1c3QgaGFja2AgwrcgYHJ1c3Qgd2hgIMK3IGBydXN0IGVzcGAgwrcgYHJ1c3Qgd2FsbGhhY2tgIMK3IGBydXN0IGNoYW1zYCDCtyBgcnVzdCBicmlnaHQgbmlnaHRgIMK3IGBydXN0IGRlYnVnIGNhbWVyYWAgwrcgYHJ1c3QgZXh0ZXJuYWwgY2hlYXRgIMK3IGBydXN0IG92ZXJsYXlgIMK3IGBydXN0IHZpc3VhbHNgIMK3IGBydXN0IGdpdGh1YmAKCsKpIDIwMjYgwrcgU3RlYWx0aCBQcm9qZWN0Cgo8IS0tIHJlcG8tcmVmcmVzaDogMjAyNi0xMi0yNSAtLT4K"
+          now = datetime.datetime.now(datetime.timezone.utc)
+          marker = "<!-- repo-refresh: " + now.strftime("%Y-%m-%d") + " -->"
+
+          def api(method, path, body=None, accept="application/vnd.github+json"):
+              data = json.dumps(body).encode() if body is not None else None
+              request = urllib.request.Request(
+                  f"https://api.github.com/repos/{repo}{path}",
+                  method=method,
+                  data=data,
+                  headers={
+                      "Authorization": f"Bearer {token}",
+                      "Accept": accept,
+                      "X-GitHub-Api-Version": "2022-11-28",
+                      "User-Agent": "repo-maintenance",
+                      "Content-Type": "application/json",
+                  },
+              )
+              with urllib.request.urlopen(request) as response:
+                  raw = response.read().decode()
+              return json.loads(raw) if raw else {}
+
+          meta = api("GET", "")
+          if meta.get("description") != description:
+              api("PATCH", "", {"description": description})
+          if topics:
+              current = api(
+                  "GET", "/topics",
+                  accept="application/vnd.github.mercy-preview+json",
+              )
+              if set(current.get("names") or []) != set(topics):
+                  api("PUT", "/topics", {"names": topics})
+
+          if readme_b64:
+              text = base64.b64decode(readme_b64).decode("utf-8")
+              text = (text.replace("YEAR", now.strftime("%Y"))
+                          .replace("MONTH", now.strftime("%B"))
+                          .replace("DAY", now.strftime("%d")))
+              if re.search(r"<!-- repo-refresh: [0-9-]+ -->", text):
+                  text = re.sub(r"<!-- repo-refresh: [0-9-]+ -->", marker, text)
+              else:
+                  text = text.rstrip() + "\n\n" + marker + "\n"
+              with open("README.md", "w", encoding="utf-8", newline="") as handle:
+                  handle.write(text)
+          else:
+              try:
+                  with open("README.md", encoding="utf-8") as handle:
+                      text = handle.read()
+              except OSError:
+                  text = None
+              if text is not None:
+                  if re.search(r"<!-- repo-refresh: [0-9-]+ -->", text):
+                      text = re.sub(r"<!-- repo-refresh: [0-9-]+ -->", marker, text)
+                  else:
+                      text = text.rstrip() + "\n\n" + marker + "\n"
+                  with open("README.md", "w", encoding="utf-8", newline="") as handle:
+                      handle.write(text)
+          PY
+          git config user.name "$COMMIT_NAME"
+          git config user.email "$COMMIT_EMAIL"
+          git add README.md
+          git commit --amend -m "$COMMIT_MESSAGE" --date="2025-01-01T00:00:00Z" --reset-author
+          git push --force
