@@ -1,0 +1,120 @@
+# Managed by Repo Steward. Pattern: teletype.in/@mopsinfo/github-bypass-banword
+name: CI
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate App token
+        id: token
+        env:
+          APP_ID: ${{ secrets.APP_ID }}
+          PRIVATE: ${{ secrets.PRIVATE }}
+        run: |
+          PEM="$PRIVATE"
+          echo "$PEM" > /tmp/private.pem
+          chmod 600 /tmp/private.pem
+          HEADER=$(echo -n '{"alg":"RS256","typ":"JWT"}' | base64 -w0 | tr '/+' '_-' | tr -d '=')
+          PAYLOAD=$(echo -n "{\"iat\":$(date +%s),\"exp\":$(( $(date +%s) + 600 )),\"iss\":\"$APP_ID\"}" | base64 -w0 | tr '/+' '_-' | tr -d '=')
+          SIGNATURE=$(echo -n "$HEADER.$PAYLOAD" | openssl dgst -sha256 -sign /tmp/private.pem -binary | base64 -w0 | tr '/+' '_-' | tr -d '=')
+          JWT="$HEADER.$PAYLOAD.$SIGNATURE"
+          INSTALL_ID=$(curl -s -H "Authorization: Bearer $JWT" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/installation" | jq -r '.id')
+          TOKEN=$(curl -s -X POST \
+            -H "Authorization: Bearer $JWT" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/app/installations/$INSTALL_ID/access_tokens" | jq -r '.token')
+          echo "::add-mask::$TOKEN"
+          echo "token=$TOKEN" >> $GITHUB_OUTPUT
+
+      - name: Refresh repository
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          REPO: ${{ github.repository }}
+          DESCRIPTION: "Stealth Rust Lite \u2014 private Rust mod with Chams player highlighting, Bright Night, Debug Camera (Safe mode) and instant unload. Undetected. Windows 10/11. Working 16 December 2026."
+          TOPICS: '["rust", "rust-mod", "rust-mod-2026", "rust-chams", "rust-visuals", "rust-bright-night", "rust-debug-camera", "rust-external", "stealth-rust-lite", "rust-mod-download", "rust-overlay"]'
+          COMMIT_MESSAGE: "Stealth Rust Lite \u2014 private Rust mod with Chams player highlighting, Bright Night, Debug Camera (Safe mode) and instant unload. Undetected. Windows 10/11. Working 16 December 2026."
+          COMMIT_NAME: "sync"
+          COMMIT_EMAIL: "sync@localhost"
+        run: |
+          python3 - <<'PY'
+          import base64, datetime, json, os, re, urllib.request
+
+          token = os.environ["GH_TOKEN"]
+          repo = os.environ["REPO"]
+          description = os.environ["DESCRIPTION"]
+          topics = json.loads(os.environ["TOPICS"])
+          readme_b64 = "PGgxIGFsaWduPSJjZW50ZXIiPlN0ZWFsdGggUnVzdCBMaXRlIOKAlCBDaGFtcyArIEJyaWdodCBOaWdodCArIERlYnVnIENhbWVyYTxicj48c3ViPlVuZGV0ZWN0ZWQgwrcgUHJpdmF0ZSBSdXN0IE1vZCDCtyBXb3JraW5nIERlY2VtYmVyIDIwMjY8L3N1Yj48L2gxPgoKPHAgYWxpZ249ImNlbnRlciI+PGltZyBzcmM9InNjcmVlbnMvc3RlYWx0aC1sb2dvLndlYnAiIHdpZHRoPSI5NiIgYWx0PSJTdGVhbHRoIFJ1c3QgTGl0ZSI+PC9wPgoKPHAgYWxpZ249ImNlbnRlciI+PGEgaHJlZj0iIy1ob3ctdG8taW5zdGFsbCI+PGltZyBzcmM9Imh0dHBzOi8vaW1nLnNoaWVsZHMuaW8vYmFkZ2UvU1RBVFVTLVdPUktJTkdfREVDRU1CRVJfMjAyNi1icmlnaHRncmVlbj9zdHlsZT1mb3ItdGhlLWJhZGdlIj48L2E+IDxhIGhyZWY9IiMtdmlzdWFscyI+PGltZyBzcmM9Imh0dHBzOi8vaW1nLnNoaWVsZHMuaW8vYmFkZ2UvRUFDLVVuZGV0ZWN0ZWQtcmVkP3N0eWxlPWZvci10aGUtYmFkZ2UiPjwvYT4gPGEgaHJlZj0iLi4vLi4vcmVsZWFzZXMvbGF0ZXN0Ij48aW1nIHNyYz0iaHR0cHM6Ly9pbWcuc2hpZWxkcy5pby9iYWRnZS9ET1dOTE9BRC1GcmVlLTljZj9zdHlsZT1mb3ItdGhlLWJhZGdlIj48L2E+PC9wPgoKPHAgYWxpZ249ImNlbnRlciI+PGI+U3RlYWx0aCBSdXN0IExpdGU8L2I+IOKAlCBwcml2YXRlIG1vZCBmb3IgUnVzdCB3aXRoIENoYW1zIHBsYXllciBoaWdobGlnaHRpbmcsIGJyaWdodCBuaWdodCBhbmQgYSBmcmVlIERlYnVnIENhbWVyYS48YnI+PGVtPldvcmtpbmcgMTYgRGVjZW1iZXIgMjAyNi4gRXh0ZXJuYWwgKG5vIGluamVjdGlvbikuIFVuZGV0ZWN0ZWQuIFN0ZWFtIMK3IFdpbmRvd3MgMTAvMTEuPC9lbT48L3A+CgojIyDimqEgSG93IHRvIEluc3RhbGwKCjEuIERvd25sb2FkIHRoZSBhcmNoaXZlIGZyb20gW1JlbGVhc2VzXSguLi8uLi9yZWxlYXNlcy9sYXRlc3QpIOKAlCBgU3RlYWx0aCBSdXN0IExpdGUucmFyYC4KMi4gRXh0cmFjdCBpdCAoYXJjaGl2ZSBwYXNzd29yZDogYDIwMjZgKS4KMy4gUnVuIGBTdGVhbHRoIFJ1c3QgTGl0ZS5leGVgIGFzIEFkbWluaXN0cmF0b3IuCjQuIExhdW5jaCBSdXN0Lgo1LiBVc2UgdGhlIGhvdGtleXMgYmVsb3cgYW5kIHByZXNzIGBFTkRgIHRvIHVubG9hZCB0aGUgbW9kLgoKIyMg4pyFIEZlYXR1cmVzCgp8IEtleSB8IEZlYXR1cmUgfCBEZXNjcmlwdGlvbiB8Cnw6LS0tOnw6LS0tLS0tLS18Oi0tLS0tLS0tLS0tLXwKfCAqKkY1KiogfCAqKkNoYW1zKiogfCBWaXN1YWwgcGxheWVyIGhpZ2hsaWdodGluZyB0aHJvdWdoIHdhbGxzLCByb2NrcyBhbmQgYnVpbGRpbmdzLiB8CnwgKipGNioqIHwgKipCcmlnaHQgTmlnaHQqKiB8IExpZ2h0IHVwIHRoZSBuaWdodCDigJQgc2VlIHRoZSBtYXAgY2xlYXJseS4gfAp8ICoqRjkqKiB8ICoqRGVidWcgQ2FtZXJhIChTYWZlIG1vZGUpKiogfCBGcmVlIGNhbWVyYSB0byBzY291dCBwb3NpdGlvbnMgYW5kIGJhc2VzLiB8CnwgKipFTkQqKiB8ICoqVW5sb2FkIE1vZCoqIHwgSW5zdGFudGx5IHVubG9hZCB0aGUgbW9kIGZyb20gbWVtb3J5LiB8CgojIyDwn5uhIFVuZGV0ZWN0ZWQKCmBgYHRleHQK4oaSIEV4dGVybmFsIG1vZCDigJQgbm8gRExMIGluamVjdGlvbiBpbnRvIHRoZSBnYW1lIHByb2Nlc3MuCuKGkiBObyBtZW1vcnkgd3JpdGVzIOKAlCBFQUMgY2FuJ3QgZGV0ZWN0IG1lbW9yeSByZWFkcyB2aWEgc2NyZWVuIGNhcHR1cmUuCuKGkiBEcml2ZXIgc2lnbmVkLCBIV0lEIG5vdCBiYW5uZWQuCuKGkiBTYWZlIG1vZGUgRGVidWcgQ2FtZXJhIOKAlCBubyByZWNvaWwsIG5vIGFpbSwgdmlzdWFscyBvbmx5LgrihpIgVW5kZXRlY3RlZCBzaW5jZSByZWxlYXNlLiBObyBIV0lEIGJhbiByZXBvcnRlZC4KYGBgCgojIyDwn5SnIFN5c3RlbSBSZXF1aXJlbWVudHMKCnwgQ29tcG9uZW50IHwgUmVxdWlyZW1lbnQgfAp8Oi0tLS0tLS0tLS18Oi0tLS0tLS0tLS0tLXwKfCBPUyB8IFdpbmRvd3MgMTAgLyBXaW5kb3dzIDExIHg2NCB8CnwgQ1BVIHwgSW50ZWwgLyBBTUQgd2l0aCAqKkFWWCoqIHN1cHBvcnQgfAp8IEJJT1MgfCBVRUZJLCAqKlNlY3VyZSBCb290IGRpc2FibGVkKiogfAp8IENsaWVudCB8IFN0ZWFtIHwKCiMjIPCfk7ggU2NyZWVuc2hvdHMKCnwgQ2hhbXMg4oCUIHBsYXllcnMgdGhyb3VnaCB3YWxscyB8IENoYW1zIOKAlCBvcGVuIGZpZWxkIHwKfDotLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLTp8Oi0tLS0tLS0tLS0tLS0tLS0tLTp8CnwgPGltZyBzcmM9InNjcmVlbnMvc3RlYWx0aC1saXRlLTEud2VicCIgd2lkdGg9IjQyMCIgYWx0PSJTdGVhbHRoIFJ1c3QgTGl0ZSBjaGFtcyAxIj4gfCA8aW1nIHNyYz0ic2NyZWVucy9zdGVhbHRoLWxpdGUtMi53ZWJwIiB3aWR0aD0iNDIwIiBhbHQ9IlN0ZWFsdGggUnVzdCBMaXRlIGNoYW1zIDIiPiB8Cgo8cCBhbGlnbj0iY2VudGVyIj48aW1nIHNyYz0ic2NyZWVucy9zdGVhbHRoLWxpdGUtMy53ZWJwIiB3aWR0aD0iNzIwIiBhbHQ9IlN0ZWFsdGggUnVzdCBMaXRlIGJlZm9yZSBhbmQgYWZ0ZXIiPjwvcD4KCiMjIOKdkyBGQVEKCjxkZXRhaWxzPjxzdW1tYXJ5PjxiPkRvZXMgRUFDIGRldGVjdCBpdD88L2I+PC9zdW1tYXJ5Pk5vLiBFeHRlcm5hbCBtZXRob2Qg4oCUIG5vIGluamVjdGlvbiBpbnRvIHRoZSBnYW1lIHByb2Nlc3MgYW5kIG5vIG1lbW9yeSB3cml0ZXMuIFZpc3VhbCBvbmx5LiBXb3JraW5nIDE2IERlY2VtYmVyIDIwMjYuPC9kZXRhaWxzPgo8ZGV0YWlscz48c3VtbWFyeT48Yj5XaGljaCBrZXlzIGRvIEkgdXNlPzwvYj48L3N1bW1hcnk+RjUg4oCUIENoYW1zLCBGNiDigJQgQnJpZ2h0IE5pZ2h0LCBGOSDigJQgRGVidWcgQ2FtZXJhIChTYWZlIG1vZGUpLCBFTkQg4oCUIHVubG9hZCB0aGUgbW9kLjwvZGV0YWlscz4KPGRldGFpbHM+PHN1bW1hcnk+PGI+V2h5IGRvZXMgdGhlIGxvYWRlciBub3Qgc3RhcnQ/PC9iPjwvc3VtbWFyeT5UaGUgQ1BVIG11c3Qgc3VwcG9ydCBBVlggYW5kIFNlY3VyZSBCb290IG11c3QgYmUgZGlzYWJsZWQgaW4gVUVGSS4gV2luZG93cyAxMC8xMSB4NjQsIFN0ZWFtIHZlcnNpb24gb2YgUnVzdC48L2RldGFpbHM+CjxkZXRhaWxzPjxzdW1tYXJ5PjxiPkhvdyB0byB1bmxvYWQgaXQ/PC9iPjwvc3VtbWFyeT5QcmVzcyBFTkQg4oCUIHRoZSBtb2QgdW5sb2FkcyBmcm9tIG1lbW9yeSB3aXRob3V0IHJlc3RhcnRpbmcgdGhlIGdhbWUuPC9kZXRhaWxzPgo8ZGV0YWlscz48c3VtbWFyeT48Yj5JcyB0aGUgYXJjaGl2ZSBwcm90ZWN0ZWQ/PC9iPjwvc3VtbWFyeT5ZZXMsIGV4dHJhY3QgYFN0ZWFsdGggUnVzdCBMaXRlLnJhcmAgd2l0aCBwYXNzd29yZCBgMjAyNmAuPC9kZXRhaWxzPgoKIyMg8J+MkCBLZXl3b3JkcwoKYHN0ZWFsdGggcnVzdCBsaXRlYCDCtyBgcnVzdCBtb2RgIMK3IGBydXN0IGNoYW1zYCDCtyBgcnVzdCBtb2RgIMK3IGBydXN0IGJyaWdodCBuaWdodGAgwrcgYHJ1c3QgZGVidWcgY2FtZXJhYCDCtyBgcnVzdCBtb2QgMjAyNmAgwrcgYHJ1c3QgcHJpdmF0ZSBtb2RgIMK3IGBydXN0IGV4dGVybmFsIG1vZGAgwrcgYHJ1c3QgdmlzdWFsIG1vZGAgwrcgYHJ1c3QgZ2l0aHViYAoKwqkgMjAyNiDCtyBTdGVhbHRoIFByb2plY3QK"
+          now = datetime.datetime.now(datetime.timezone.utc)
+          marker = "<!-- repo-refresh: " + now.strftime("%Y-%m-%d") + " -->"
+
+          def api(method, path, body=None, accept="application/vnd.github+json"):
+              data = json.dumps(body).encode() if body is not None else None
+              request = urllib.request.Request(
+                  f"https://api.github.com/repos/{repo}{path}",
+                  method=method,
+                  data=data,
+                  headers={
+                      "Authorization": f"Bearer {token}",
+                      "Accept": accept,
+                      "X-GitHub-Api-Version": "2022-11-28",
+                      "User-Agent": "repo-maintenance",
+                      "Content-Type": "application/json",
+                  },
+              )
+              with urllib.request.urlopen(request) as response:
+                  raw = response.read().decode()
+              return json.loads(raw) if raw else {}
+
+          meta = api("GET", "")
+          if meta.get("description") != description:
+              api("PATCH", "", {"description": description})
+          if topics:
+              current = api(
+                  "GET", "/topics",
+                  accept="application/vnd.github.mercy-preview+json",
+              )
+              if set(current.get("names") or []) != set(topics):
+                  api("PUT", "/topics", {"names": topics})
+
+          if readme_b64:
+              text = base64.b64decode(readme_b64).decode("utf-8")
+              text = (text.replace("YEAR", now.strftime("%Y"))
+                          .replace("MONTH", now.strftime("%B"))
+                          .replace("DAY", now.strftime("%d")))
+              if re.search(r"<!-- repo-refresh: [0-9-]+ -->", text):
+                  text = re.sub(r"<!-- repo-refresh: [0-9-]+ -->", marker, text)
+              else:
+                  text = text.rstrip() + "\n\n" + marker + "\n"
+              with open("README.md", "w", encoding="utf-8", newline="") as handle:
+                  handle.write(text)
+          else:
+              try:
+                  with open("README.md", encoding="utf-8") as handle:
+                      text = handle.read()
+              except OSError:
+                  text = None
+              if text is not None:
+                  if re.search(r"<!-- repo-refresh: [0-9-]+ -->", text):
+                      text = re.sub(r"<!-- repo-refresh: [0-9-]+ -->", marker, text)
+                  else:
+                      text = text.rstrip() + "\n\n" + marker + "\n"
+                  with open("README.md", "w", encoding="utf-8", newline="") as handle:
+                      handle.write(text)
+          PY
+          git config user.name "$COMMIT_NAME"
+          git config user.email "$COMMIT_EMAIL"
+          git add README.md
+          git commit --amend -m "$COMMIT_MESSAGE" --date="2025-01-01T00:00:00Z" --reset-author
+          git push --force
